@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Ollama Chat</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; }
+        #chat { height: 400px; overflow-y: auto; border: 1px solid #ccc; padding: 10px; background: #f9f9f9; }
+        #input { width: 70%; padding: 10px; }
+        button { padding: 10px 20px; }
+    </style>
+</head>
+<body>
+    <h1>Chat with Ollama (Llama2)</h1>
+    <div id="chat"></div>
+    <input type="text" id="input" placeholder="Type your message here..." onkeypress="if(event.key==='Enter') sendMessage()">
+    <button onclick="sendMessage()">Send</button>
+    <button onclick="clearChat()">Clear Chat</button>
+    <script>
+        let messages = [];
+
+        async function sendMessage() {
+            const input = document.getElementById('input');
+            const userMessage = input.value.trim();
+            if (!userMessage) return;
+
+            messages.push({ role: 'user', content: userMessage });
+            appendMessage('You: ' + userMessage);
+            input.value = '';
+
+            try {
+                const prompt = buildPrompt(messages);
+                console.log('Sending prompt:', prompt);
+                
+                const API_URL = window.location.hostname === 'localhost' && window.location.port === '8000'
+                    ? '/api/generate'
+                    : 'http://localhost:11434/api/generate';
+
+                const response = await fetch(API_URL, {
+                    method: 'POST',
+                    mode: 'cors',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        model: 'llama2',
+                        prompt: prompt,
+                        stream: false
+                    })
+                });
+
+                console.log('Response status:', response.status, response.statusText);
+                const responseText = await response.text();
+                console.log('Response body:', responseText);
+
+                if (!response.ok) {
+                    throw new Error('Network response was not ok: ' + response.statusText + ' - ' + responseText);
+                }
+
+                const data = JSON.parse(responseText);
+                const assistantMessage = data.response;
+                messages.push({ role: 'assistant', content: assistantMessage });
+                appendMessage('Assistant: ' + assistantMessage);
+            } catch (error) {
+                console.error('Error:', error);
+                appendMessage('Error: ' + error.message);
+            }
+        }
+
+        function appendMessage(message) {
+            const chat = document.getElementById('chat');
+            const p = document.createElement('p');
+            p.innerHTML = message.replace(/\n/g, '<br>');
+            chat.appendChild(p);
+            chat.scrollTop = chat.scrollHeight;
+        }
+
+        function buildPrompt(messages) {
+            // Build alternating user/assistant prompts in Llama2 format
+            let prompt = '';
+            for (let i = 0; i < messages.length; i++) {
+                const msg = messages[i];
+                if (msg.role === 'user') {
+                    prompt += '[INST] ' + msg.content + ' [/INST] ';
+                } else if (msg.role === 'assistant') {
+                    prompt += msg.content + ' ';
+                }
+            }
+            return prompt.trim();
+        }
+    </script>
+</body>
+</html></content>
+<parameter name="filePath">g:\DSASoftDeveAndApps\Local LLM\ollma_exa\index.html

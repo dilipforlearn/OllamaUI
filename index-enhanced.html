@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ollama Chat - Llama2</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+        
+        .container {
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            width: 100%;
+            max-width: 700px;
+            height: 80vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 20px;
+            text-align: center;
+            border-bottom: 2px solid rgba(0, 0, 0, 0.1);
+        }
+        
+        .header h1 {
+            font-size: 24px;
+            margin-bottom: 5px;
+        }
+        
+        .header p {
+            font-size: 13px;
+            opacity: 0.9;
+        }
+        
+        #chat {
+            flex: 1;
+            overflow-y: auto;
+            padding: 20px;
+            background: #f8f9fa;
+        }
+        
+        .message {
+            margin-bottom: 15px;
+            animation: fadeIn 0.3s ease-in;
+        }
+        
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        
+        .message.user {
+            text-align: right;
+        }
+        
+        .message.assistant {
+            text-align: left;
+        }
+        
+        .message-bubble {
+            display: inline-block;
+            max-width: 70%;
+            padding: 12px 16px;
+            border-radius: 12px;
+            word-wrap: break-word;
+            line-height: 1.5;
+        }
+        
+        .message.user .message-bubble {
+            background: #667eea;
+            color: white;
+            border-bottom-right-radius: 4px;
+        }
+        
+        .message.assistant .message-bubble {
+            background: #e9ecef;
+            color: #333;
+            border-bottom-left-radius: 4px;
+        }
+        
+        .input-area {
+            padding: 20px;
+            background: white;
+            border-top: 1px solid #dee2e6;
+            display: flex;
+            gap: 10px;
+        }
+        
+        #input {
+            flex: 1;
+            padding: 12px 16px;
+            border: 2px solid #dee2e6;
+            border-radius: 8px;
+            font-size: 14px;
+            font-family: inherit;
+            transition: border-color 0.3s;
+        }
+        
+        #input:focus {
+            outline: none;
+            border-color: #667eea;
+            box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
+        }
+        
+        button {
+            padding: 12px 24px;
+            background: #667eea;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 600;
+            transition: background 0.3s, transform 0.1s;
+        }
+        
+        button:hover {
+            background: #5568d3;
+        }
+        
+        button:active {
+            transform: scale(0.98);
+        }
+        
+        .clear-btn {
+            background: #6c757d;
+        }
+        
+        .clear-btn:hover {
+            background: #5a6268;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>💬 Ollama Chat</h1>
+            <p>Powered by Llama2 | Local AI Assistant</p>
+        </div>
+        <div id="chat"></div>
+        <div class="controls" style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding: 0 20px 10px;">
+            <div style="display:flex; gap:8px; align-items:center;">
+                <label>Temp <span id="tempValue">0.7</span></label>
+                <input type="range" id="temperature" min="0" max="1" step="0.05" value="0.7" style="width:140px;">
+            </div>
+            <div style="display:flex; gap:8px; align-items:center;">
+                <label>Max tokens <span id="maxTokensValue">256</span></label>
+                <input type="range" id="maxTokens" min="50" max="1024" step="50" value="256" style="width:140px;">
+            </div>
+        </div>
+        <div class="input-area">
+            <input type="text" id="input" placeholder="Type your message here... (Press Enter to send)" autocomplete="off">
+            <button id="sendBtn" onclick="sendMessage()">Send</button>
+            <button class="clear-btn" onclick="clearChat()">Clear</button>
+        </div>
+    </div>
+
+    <script>
+        let messages = [];
+        let isLoading = false;
+
+        const temperatureInput = document.getElementById('temperature');
+        const temperatureLabel = document.getElementById('tempValue');
+        const maxTokensInput = document.getElementById('maxTokens');
+        const maxTokensLabel = document.getElementById('maxTokensValue');
+
+        temperatureInput.oninput = () => { temperatureLabel.textContent = temperatureInput.value; };
+        maxTokensInput.oninput = () => { maxTokensLabel.textContent = maxTokensInput.value; };
+
+        async function sendMessage() {
+            if (isLoading) return;
+            
+            const input = document.getElementById('input');
+            const userMessage = input.value.trim();
+            if (!userMessage) return;
+
+            messages.push({ role: 'user', content: userMessage });
+            appendMessage(userMessage, 'user');
+            input.value = '';
+            isLoading = true;
+            document.getElementById('sendBtn').textContent = 'Thinking...';
+
+            try {
+                let trimmed = trimMessages(messages, 8);
+                const prompt = buildPrompt(trimmed);
+                const temperature = parseFloat(temperatureInput.value);
+                const maxTokens = parseInt(maxTokensInput.value, 10);
+
+                const API_URL = window.location.hostname === 'localhost' && window.location.port === '8000'
+                    ? '/api/generate'
+                    : 'http://localhost:11434/api/generate';
+
+                const response = await fetch(API_URL, {
+                    method: 'POST',
+                    mode: 'cors',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        model: 'llama2',
+                        prompt: prompt,
+                        stream: false,
+                        keep_alive: 300000,
+                        options: {
+                            temperature: temperature,
+                            top_p: 0.95,
+                            num_predict: maxTokens
+                        }
+                    })
+                });
+
+                console.log('Response status:', response.status, response.statusText);
+                const responseText = await response.text();
+                console.log('Response body:', responseText);
+
+                if (!response.ok) {
+                    throw new Error('Network response was not ok: ' + response.statusText + ' - ' + responseText);
+                }
+
+                const data = JSON.parse(responseText);
+                const assistantMessage = data.response.trim();
+                messages.push({ role: 'assistant', content: assistantMessage });
+                appendMessage(assistantMessage, 'assistant');
+            } catch (error) {
+                console.error('Error:', error);
+                appendMessage('Error: ' + error.message, 'assistant');
+            } finally {
+                isLoading = false;
+            }
+        }
+
+        function appendMessage(message, role) {
+            const chat = document.getElementById('chat');
+            const div = document.createElement('div');
+            div.className = 'message ' + role;
+            
+            const bubble = document.createElement('div');
+            bubble.className = 'message-bubble';
+            bubble.innerHTML = message.replace(/\n/g, '<br>');
+            
+            div.appendChild(bubble);
+            chat.appendChild(div);
+            
+            // Auto-scroll to bottom
+            chat.scrollTop = chat.scrollHeight;
+        }
+
+        function trimMessages(messages, maxPairs) {
+            // Keep the latest N user-assistant pairs for faster responses.
+            if (messages.length <= maxPairs * 2) return messages;
+            return messages.slice(-maxPairs * 2);
+        }
+
+        function buildPrompt(messages) {
+            // Build alternating user/assistant prompts in Llama2 format
+            let prompt = '';
+            for (let i = 0; i < messages.length; i++) {
+                const msg = messages[i];
+                if (msg.role === 'user') {
+                    prompt += '[INST] ' + msg.content + ' [/INST] ';
+                } else if (msg.role === 'assistant') {
+                    prompt += msg.content + ' ';
+                }
+            }
+            return prompt.trim();
+        }
+
+        function clearChat() {
+            if (confirm('Clear all chat history?')) {
+                document.getElementById('chat').innerHTML = '';
+                messages = [];
+            }
+        }
+
+        // Allow Enter key to send message
+        document.getElementById('input').addEventListener('keypress', (e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                sendMessage();
+            }
+        });
+
+        // Focus input on load
+        window.addEventListener('load', () => {
+            document.getElementById('input').focus();
+        });
+    </script>
+</body>
+</html>
